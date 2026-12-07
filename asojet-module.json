@@ -1,0 +1,22 @@
+{
+  "format": "asojet-module",
+  "version": 1,
+  "module": {
+    "id": "apple-ads-popularity",
+    "name": "ASA",
+    "version": "1.0.0",
+    "homepage": "https://app-ads.apple.com/cm/app",
+    "description": "Reads Apple Ads Search Popularity from this module's local SQLite cache. Refresh from the ASA extension in Safari while signed in to Apple Ads.",
+    "spends": false
+  },
+  "run": {
+    "command": ["/usr/bin/python3", "-B", "popularity.py"]
+  },
+  "limit": {"every": 0.01},
+  "numbers": {
+    "stores": ["appStore"],
+    "volume": {"from": 0, "to": 100},
+    "perRequest": 100,
+    "fresh": 1
+  }
+}
