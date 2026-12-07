@@ -6,7 +6,7 @@
     "name": "ASA",
     "version": "1.0.0",
     "homepage": "https://app-ads.apple.com/cm/app",
-    "description": "Reads Apple Ads Search Popularity from this module's local SQLite cache. Refresh from the ASA extension in Safari while signed in to Apple Ads.",
+    "description": "Reads Apple Ads Search Popularity from this module's local SQLite cache. Refresh the cache from a signed-in Safari tab.",
     "spends": false
   },
   "run": {

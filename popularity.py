@@ -20,7 +20,6 @@ CACHE = SERVICE_DIR / "data" / "popularity.sqlite3"
 ASOJET_DB = ASOJET_SUPPORT / "aso_app_db.sqlite"
 REFRESH_SECONDS = 15 * 24 * 60 * 60
 PAGE_SIZE = 500
-CLI_TIMEOUT = 40
 
 
 def key_for(phrase):
@@ -79,29 +78,21 @@ def numbers(request):
 def cli_json(*args):
     cli = shutil.which("asojet") or "/usr/local/bin/asojet"
     result = subprocess.run([cli, *args, "--json"], capture_output=True, text=True,
-                            timeout=CLI_TIMEOUT, check=True)
+                            timeout=40, check=True)
     return json.loads(result.stdout)
-
-
-def local_apps():
-    with closing(read_connection(ASOJET_DB)) as db:
-        rows = [
-            {"store": "appStore", "name": name, "storeId": store_id, "markets": json.loads(markets)}
-            for name, store_id, markets in db.execute(
-                "SELECT name, store_id, markets FROM d_b_app_items WHERE store = 'appStore'"
-            )
-        ]
-    return app_list(rows)
 
 
 def tracked_apps():
     try:
-        return app_list(cli_json("apps")["apps"])
+        rows = cli_json("apps")["apps"]
     except (OSError, subprocess.SubprocessError):
-        return local_apps()
-
-
-def app_list(rows):
+        with closing(read_connection(ASOJET_DB)) as db:
+            rows = [
+                {"store": "appStore", "name": name, "storeId": store_id, "markets": json.loads(markets)}
+                for name, store_id, markets in db.execute(
+                    "SELECT name, store_id, markets FROM d_b_app_items WHERE store = 'appStore'"
+                )
+            ]
     apps = []
     for row in rows:
         app_id = row.get("storeId")
@@ -122,27 +113,23 @@ def tracked_keywords(app_id, country):
             if len(page) < PAGE_SIZE:
                 return phrases
     except (OSError, subprocess.SubprocessError):
-        return local_keywords(app_id, country)
+        # A stopped or unavailable CLI can still have a local read-only snapshot.
+        with closing(read_connection(ASOJET_DB)) as db:
+            app = db.execute("SELECT id FROM d_b_app_items WHERE store = 'appStore' AND store_id = ?", (app_id,)).fetchone()
+            if app is None:
+                raise ValueError(f"В локальной базе ASO Jet нет приложения App Store {app_id}.")
+            return [phrase for (phrase,) in db.execute(
+                "SELECT phrase FROM d_b_keyword_items WHERE app_id = ? AND market_code = ? AND muted = 0 ORDER BY phrase",
+                (app[0], country.lower()),
+            )]
 
 
-def local_keywords(app_id, country):
-    with closing(read_connection(ASOJET_DB)) as db:
-        app = db.execute("SELECT id FROM d_b_app_items WHERE store = 'appStore' AND store_id = ?", (app_id,)).fetchone()
-        if app is None:
-            raise ValueError(f"В локальной базе ASO Jet нет приложения App Store {app_id}.")
-        return [phrase for (phrase,) in db.execute(
-            "SELECT phrase FROM d_b_keyword_items WHERE app_id = ? AND market_code = ? AND muted = 0 ORDER BY phrase",
-            (app[0], country.lower()),
-        )]
-
-
-def prepare(app_id, country, *, force=False):
+def prepare(app_id, country):
     if not re.fullmatch(r"[0-9]+", app_id):
         raise ValueError("Укажите числовой App Store ID из кабинета Apple Ads.")
     country = country_code(country)
-    keywords = tracked_keywords(app_id, country)
-    phrases = {key_for(phrase): phrase for phrase in keywords}
-    saved = {} if force else saved_scores(country, phrases)
+    phrases = {key_for(phrase): phrase for phrase in tracked_keywords(app_id, country)}
+    saved = saved_scores(country, phrases)
     now = int(time.time())
     cutoff = now - REFRESH_SECONDS
     due = [phrase for key, phrase in phrases.items() if key not in saved or saved[key][1] <= cutoff]
